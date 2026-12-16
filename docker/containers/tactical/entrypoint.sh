@@ -93,10 +93,23 @@ if [ "$1" = 'tactical-init' ]; then
 
   # configure django settings
   MESH_TOKEN=$(cat ${TACTICAL_DIR}/tmp/mesh_token)
-  ADMINURL=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 70 | head -n 1)
-  DJANGO_SEKRET=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 80 | head -n 1)
+  # reuse the secrets of an existing install, so a redeploy keeps users logged
+  # in and the admin URL stable; generate them only on the first start
+  LOCAL_SETTINGS="${TACTICAL_DIR}/api/tacticalrmm/local_settings.py"
+  prev_setting() {
+    [ -f "${LOCAL_SETTINGS}" ] || return 0
+    sed -n "s/^$1 = '\([A-Za-z0-9]\{$2,\}\)\/\{0,1\}'$/\1/p" "${LOCAL_SETTINGS}" | head -n 1
+  }
+  random_string() {
+    cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w "$1" | head -n 1
+  }
+  ADMINURL=$(prev_setting ADMIN_URL 40)
+  : "${ADMINURL:=$(random_string 70)}"
+  DJANGO_SEKRET=$(prev_setting SECRET_KEY 50)
+  : "${DJANGO_SEKRET:=$(random_string 80)}"
   # NATS admin password (commands every agent) is kept apart from SECRET_KEY
-  NATS_ADMIN_PASSWORD=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 80 | head -n 1)
+  NATS_ADMIN_PASSWORD=$(prev_setting NATS_ADMIN_PASSWORD 50)
+  : "${NATS_ADMIN_PASSWORD:=$(random_string 80)}"
   # quote secrets as Python literals so special characters can't break or inject
   PG_PASS_LITERAL=$(POSTGRES_PASS="${POSTGRES_PASS}" python -c 'import os; print(repr(os.environ["POSTGRES_PASS"]))')
   BASE_DOMAIN=$(echo "import tldextract; no_fetch_extract = tldextract.TLDExtract(suffix_list_urls=()); extracted = no_fetch_extract('${API_HOST}'); print(f'{extracted.domain}.{extracted.suffix}')" | python)
