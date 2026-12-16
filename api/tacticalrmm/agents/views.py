@@ -23,7 +23,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from agents.utils import get_agent_url
+from agents.utils import get_agent_url, self_hosted_agent_url
 from core.models import CoreSettings
 from core.permissions import RunServerScriptPerms
 from core.tasks import sync_mesh_perms_task
@@ -806,7 +806,15 @@ def install_agent(request):
 
     codesign_token, is_valid = token_is_valid()
 
-    if request.data["installMethod"] in {"bash", "mac"} and not is_valid:
+    self_hosted_linux = request.data["installMethod"] == "bash" and bool(
+        self_hosted_agent_url(goarch=goarch, plat=plat)
+    )
+
+    if (
+        request.data["installMethod"] in {"bash", "mac"}
+        and not is_valid
+        and not self_hosted_linux
+    ):
         return notify_error(
             "Linux/Mac agents require code signing. Please see https://docs.tacticalrmm.com/code_signing/ for more info."
         )

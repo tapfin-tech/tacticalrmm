@@ -97,6 +97,13 @@ server  {
 
     ${STATIC_ASSETS}
 
+    # self-built Linux agent binaries (TRMM_SELF_HOSTED_AGENT_URL), public like GitHub releases
+    location /agent-binaries/ {
+        alias ${TACTICAL_DIR}/agent-binaries/;
+        default_type application/octet-stream;
+        autoindex off;
+    }
+
     location /private/ {
         internal;
         add_header "Access-Control-Allow-Origin" "https://${APP_HOST}";

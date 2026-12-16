@@ -73,6 +73,7 @@ services:
       TRMM_URL_ACTION_ALLOW_PRIVATE: ${TRMM_URL_ACTION_ALLOW_PRIVATE:-False}
       TRMM_ENFORCE_2FA: ${TRMM_ENFORCE_2FA:-True}
       TRMM_COOKIE_DOMAIN: ${TRMM_COOKIE_DOMAIN:-}
+      TRMM_SELF_HOSTED_AGENT_URL: ${TRMM_SELF_HOSTED_AGENT_URL:-}
     depends_on:
       - tactical-postgres
       - tactical-meshcentral

@@ -26,6 +26,7 @@ set -e
 : "${TRMM_DISABLE_REPORTING:=True}"
 : "${TRMM_URL_ACTION_ALLOW_PRIVATE:=False}"
 : "${TRMM_ENFORCE_2FA:=True}"
+: "${TRMM_SELF_HOSTED_AGENT_URL:=}"
 
 : "${CERT_PRIV_PATH:=${TACTICAL_DIR}/certs/privkey.pem}"
 : "${CERT_PUB_PATH:=${TACTICAL_DIR}/certs/fullchain.pem}"
@@ -51,16 +52,23 @@ if [ "$1" = 'tactical-init' ]; then
     fi
   done
 
+  # written into local_settings.py as a string literal, so allow URL characters only
+  if [ -n "${TRMM_SELF_HOSTED_AGENT_URL}" ] && ! [[ "${TRMM_SELF_HOSTED_AGENT_URL}" =~ ^https://[A-Za-z0-9.:/_-]+$ ]]; then
+    echo "ERROR: TRMM_SELF_HOSTED_AGENT_URL must be an https:// URL (letters, digits, . : / _ -)" >&2
+    exit 1
+  fi
+
   test -f "${TACTICAL_READY_FILE}" && rm "${TACTICAL_READY_FILE}"
 
   # copy container data to volume
-  rsync -a --no-perms --no-owner --delete --exclude "tmp/*" --exclude "certs/*" --exclude="api/tacticalrmm/private/*" "${TACTICAL_TMP_DIR}/" "${TACTICAL_DIR}/"
+  rsync -a --no-perms --no-owner --delete --exclude "tmp/*" --exclude "certs/*" --exclude="api/tacticalrmm/private/*" --exclude="agent-binaries/*" "${TACTICAL_TMP_DIR}/" "${TACTICAL_DIR}/"
 
   mkdir -p /meshcentral-data
   mkdir -p ${TACTICAL_DIR}/tmp
   mkdir -p ${TACTICAL_DIR}/certs
   mkdir -p ${TACTICAL_DIR}/reporting
   mkdir -p ${TACTICAL_DIR}/reporting/assets
+  mkdir -p ${TACTICAL_DIR}/agent-binaries
   mkdir -p /mongo/data/db
   mkdir -p /redis/data
   touch /meshcentral-data/.initialized && chown -R 1000:1000 /meshcentral-data
@@ -85,10 +93,23 @@ if [ "$1" = 'tactical-init' ]; then
 
   # configure django settings
   MESH_TOKEN=$(cat ${TACTICAL_DIR}/tmp/mesh_token)
-  ADMINURL=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 70 | head -n 1)
-  DJANGO_SEKRET=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 80 | head -n 1)
+  # reuse the secrets of an existing install, so a redeploy keeps users logged
+  # in and the admin URL stable; generate them only on the first start
+  LOCAL_SETTINGS="${TACTICAL_DIR}/api/tacticalrmm/local_settings.py"
+  prev_setting() {
+    [ -f "${LOCAL_SETTINGS}" ] || return 0
+    sed -n "s/^$1 = '\([A-Za-z0-9]\{$2,\}\)\/\{0,1\}'$/\1/p" "${LOCAL_SETTINGS}" | head -n 1
+  }
+  random_string() {
+    cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w "$1" | head -n 1
+  }
+  ADMINURL=$(prev_setting ADMIN_URL 40)
+  : "${ADMINURL:=$(random_string 70)}"
+  DJANGO_SEKRET=$(prev_setting SECRET_KEY 50)
+  : "${DJANGO_SEKRET:=$(random_string 80)}"
   # NATS admin password (commands every agent) is kept apart from SECRET_KEY
-  NATS_ADMIN_PASSWORD=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 80 | head -n 1)
+  NATS_ADMIN_PASSWORD=$(prev_setting NATS_ADMIN_PASSWORD 50)
+  : "${NATS_ADMIN_PASSWORD:=$(random_string 80)}"
   # quote secrets as Python literals so special characters can't break or inject
   PG_PASS_LITERAL=$(POSTGRES_PASS="${POSTGRES_PASS}" python -c 'import os; print(repr(os.environ["POSTGRES_PASS"]))')
   BASE_DOMAIN=$(echo "import tldextract; no_fetch_extract = tldextract.TLDExtract(suffix_list_urls=()); extracted = no_fetch_extract('${API_HOST}'); print(f'{extracted.domain}.{extracted.suffix}')" | python)
@@ -150,6 +171,7 @@ TRMM_NUM_PROXIES = ${TRMM_NUM_PROXIES}
 TRMM_DISABLE_REPORTING = ${TRMM_DISABLE_REPORTING}
 TRMM_URL_ACTION_ALLOW_PRIVATE = ${TRMM_URL_ACTION_ALLOW_PRIVATE}
 TRMM_ENFORCE_2FA = ${TRMM_ENFORCE_2FA}
+TRMM_SELF_HOSTED_AGENT_URL = '${TRMM_SELF_HOSTED_AGENT_URL}'
 EOF
   )"
 
