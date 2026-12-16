@@ -26,6 +26,7 @@ set -e
 : "${TRMM_DISABLE_REPORTING:=True}"
 : "${TRMM_URL_ACTION_ALLOW_PRIVATE:=False}"
 : "${TRMM_ENFORCE_2FA:=True}"
+: "${TRMM_SELF_HOSTED_AGENT_URL:=}"
 
 : "${CERT_PRIV_PATH:=${TACTICAL_DIR}/certs/privkey.pem}"
 : "${CERT_PUB_PATH:=${TACTICAL_DIR}/certs/fullchain.pem}"
@@ -51,16 +52,23 @@ if [ "$1" = 'tactical-init' ]; then
     fi
   done
 
+  # written into local_settings.py as a string literal, so allow URL characters only
+  if [ -n "${TRMM_SELF_HOSTED_AGENT_URL}" ] && ! [[ "${TRMM_SELF_HOSTED_AGENT_URL}" =~ ^https://[A-Za-z0-9.:/_-]+$ ]]; then
+    echo "ERROR: TRMM_SELF_HOSTED_AGENT_URL must be an https:// URL (letters, digits, . : / _ -)" >&2
+    exit 1
+  fi
+
   test -f "${TACTICAL_READY_FILE}" && rm "${TACTICAL_READY_FILE}"
 
   # copy container data to volume
-  rsync -a --no-perms --no-owner --delete --exclude "tmp/*" --exclude "certs/*" --exclude="api/tacticalrmm/private/*" "${TACTICAL_TMP_DIR}/" "${TACTICAL_DIR}/"
+  rsync -a --no-perms --no-owner --delete --exclude "tmp/*" --exclude "certs/*" --exclude="api/tacticalrmm/private/*" --exclude="agent-binaries/*" "${TACTICAL_TMP_DIR}/" "${TACTICAL_DIR}/"
 
   mkdir -p /meshcentral-data
   mkdir -p ${TACTICAL_DIR}/tmp
   mkdir -p ${TACTICAL_DIR}/certs
   mkdir -p ${TACTICAL_DIR}/reporting
   mkdir -p ${TACTICAL_DIR}/reporting/assets
+  mkdir -p ${TACTICAL_DIR}/agent-binaries
   mkdir -p /mongo/data/db
   mkdir -p /redis/data
   touch /meshcentral-data/.initialized && chown -R 1000:1000 /meshcentral-data
@@ -150,6 +158,7 @@ TRMM_NUM_PROXIES = ${TRMM_NUM_PROXIES}
 TRMM_DISABLE_REPORTING = ${TRMM_DISABLE_REPORTING}
 TRMM_URL_ACTION_ALLOW_PRIVATE = ${TRMM_URL_ACTION_ALLOW_PRIVATE}
 TRMM_ENFORCE_2FA = ${TRMM_ENFORCE_2FA}
+TRMM_SELF_HOSTED_AGENT_URL = '${TRMM_SELF_HOSTED_AGENT_URL}'
 EOF
   )"
 

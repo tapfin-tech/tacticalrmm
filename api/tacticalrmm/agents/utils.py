@@ -28,6 +28,21 @@ from tacticalrmm.constants import (
 )
 from tacticalrmm.helpers import notify_error
 
+SELF_HOSTED_GOARCHES = frozenset({"amd64", "386", "arm64", "arm"})
+
+
+def self_hosted_agent_url(*, goarch: str, plat: str) -> str:
+    """
+    URL of a self-built agent binary served by this server, or "" when not configured.
+    Only Linux is supported: Windows agents come signed from GitHub and macOS needs signing.
+    """
+    base: str = getattr(settings, "TRMM_SELF_HOSTED_AGENT_URL", "") or ""
+    if not base or plat != AgentPlat.LINUX or goarch not in SELF_HOSTED_GOARCHES:
+        return ""
+
+    ver = settings.LATEST_AGENT_VER
+    return f"{base.rstrip('/')}/tacticalagent-v{ver}-{plat}-{goarch}"
+
 
 def get_agent_url(*, goarch: str, plat: str, token: str = "") -> str:
     ver = settings.LATEST_AGENT_VER
@@ -40,6 +55,9 @@ def get_agent_url(*, goarch: str, plat: str, token: str = "") -> str:
             "api": settings.ALLOWED_HOSTS[0],
         }
         return settings.AGENTS_URL + urllib.parse.urlencode(params)
+
+    if url := self_hosted_agent_url(goarch=goarch, plat=plat):
+        return url
 
     return f"https://github.com/amidaware/rmmagent/releases/download/v{ver}/tacticalagent-v{ver}-{plat}-{goarch}.exe"
 

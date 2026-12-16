@@ -3,13 +3,14 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from agents.utils import (
     collect_file_transfer_paths,
     canonical_file_browser_path,
     generate_linux_install,
     get_agent_url,
+    self_hosted_agent_url,
     is_posix_abs_path,
     is_windows_path,
     send_nats_command,
@@ -74,6 +75,53 @@ class TestAgentUtils(TacticalTestCase):
         # test with token
         r = get_agent_url(goarch="386", plat="linux", token="token123")
         expected = f"https://{settings.AGENTS_URL}version={ver}&arch=386&token=token123&plat=linux&api=api.example.com"
+
+    def test_self_hosted_agent_url_off_by_default(self):
+        self.assertEqual(self_hosted_agent_url(goarch="amd64", plat="linux"), "")
+
+    @override_settings(
+        TRMM_SELF_HOSTED_AGENT_URL="https://api.example.com/agent-binaries/"
+    )
+    def test_self_hosted_agent_url(self):
+        ver = settings.LATEST_AGENT_VER
+        base = "https://api.example.com/agent-binaries"
+
+        for arch in ("amd64", "arm64", "386", "arm"):
+            self.assertEqual(
+                self_hosted_agent_url(goarch=arch, plat="linux"),
+                f"{base}/tacticalagent-v{ver}-linux-{arch}",
+            )
+
+        # linux only, known arches only
+        self.assertEqual(self_hosted_agent_url(goarch="amd64", plat="windows"), "")
+        self.assertEqual(self_hosted_agent_url(goarch="arm64", plat="darwin"), "")
+        self.assertEqual(self_hosted_agent_url(goarch="../etc", plat="linux"), "")
+        self.assertEqual(self_hosted_agent_url(goarch="", plat="linux"), "")
+
+    @override_settings(
+        TRMM_SELF_HOSTED_AGENT_URL="https://api.example.com/agent-binaries"
+    )
+    def test_get_agent_url_self_hosted(self):
+        ver = settings.LATEST_AGENT_VER
+
+        # linux without a code signing token uses the self-hosted binary
+        self.assertEqual(
+            get_agent_url(goarch="amd64", plat="linux", token=""),
+            f"https://api.example.com/agent-binaries/tacticalagent-v{ver}-linux-amd64",
+        )
+
+        # windows keeps using the signed GitHub release
+        self.assertEqual(
+            get_agent_url(goarch="amd64", plat="windows", token=""),
+            f"https://github.com/amidaware/rmmagent/releases/download/v{ver}/tacticalagent-v{ver}-windows-amd64.exe",
+        )
+
+        # a valid code signing token still takes precedence
+        self.assertTrue(
+            get_agent_url(goarch="amd64", plat="linux", token="token123").startswith(
+                settings.AGENTS_URL
+            )
+        )
 
     @patch("agents.utils.get_mesh_device_id")
     @patch("agents.utils.asyncio.run")

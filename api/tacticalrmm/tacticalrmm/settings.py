@@ -139,6 +139,10 @@ TRMM_URL_ACTION_ALLOWED_HOSTS: list[str] = []
 TRMM_DISABLE_REPORTING = True
 # set to e.g. "rmm.example.com" to keep cookies off sibling subdomains
 TRMM_COOKIE_DOMAIN = ""
+# base URL of self-built Linux agent binaries, e.g. "https://api.example.com/agent-binaries".
+# Files must be named tacticalagent-v<LATEST_AGENT_VER>-linux-<arch>. When set and no
+# code signing token is configured, Linux install scripts and Linux agent updates use it.
+TRMM_SELF_HOSTED_AGENT_URL = ""
 
 if not DOCKER_BUILD:
     ALLOWED_HOSTS = []
